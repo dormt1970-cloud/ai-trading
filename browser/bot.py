@@ -7,17 +7,28 @@ import json
 import time
 from types import SimpleNamespace as NS
 
+import fast
 from execution_stats import report
 from market import universe
 from market.base import INTERVALS, BybitError
 from risk import MAKER, SLIPPAGE, TAKER, Refused, floor_step, plan, trail
-from strategies import swing, wyckoff
-from strategies.books import BOOKS, CAPITAL, FRESH_QUOTE, GAP, LIMIT_TTL, MAX_RUN, live_value, sgn, signal_for, stop_risk
+from strategies import Direction, swing, wyckoff
+from strategies.books import BOOKS, CAPITAL, FRESH_QUOTE, GAP, LIMIT_TTL, MAX_RUN, live_value, sgn, stop_risk
+from strategies.books import signal_for as full_signal
 
-ACCOUNTS = ("no_news", "wyckoff", "swing")
+ACCOUNTS = ("no_news", "wyckoff", "swing", "fast")
 LIMITS = dict(risk_per_trade_usdt=(0.1, 5), max_open_positions=(1, 3), max_leverage=(1, 5), max_margin_pct=(0.1, 12))
-AGE = dict(wyckoff=9000, swing=1200)
+AGE = dict(wyckoff=9000, swing=1200, fast=660)
 now = time.time
+
+
+def signal_for(book, sym, found):
+    if book != "fast":
+        return full_signal(book, sym, found)
+    r = found["fast"].get(sym)
+    if not r or not r["reliable"] or r["direction"] == "NONE":
+        return None
+    return Direction(r["direction"]), f"f{r['candle_time']}{r['direction']}", r["stop"]
 
 
 class Api:
@@ -61,8 +72,8 @@ class Bot:
         self.state = s.get("state", "running")
         self.rules = NS(**s.get("rules", dict(risk_per_trade_usdt=5, max_open_positions=3, max_leverage=5, max_margin_pct=12)))
         self.positions = [NS(**p) for p in s.get("positions", [])]
-        self.events, self.curves, self.rows, self.next_id = s.get("events", []), s.get("curves", {b: [] for b in ACCOUNTS}), s.get("rows", []), s.get("next_id", 1)
-        self.found = dict(wyckoff={}, swing={})
+        self.events, self.curves, self.rows, self.next_id = s.get("events", []), {b: s.get("curves", {}).get(b, []) for b in ACCOUNTS}, s.get("rows", []), s.get("next_id", 1)
+        self.found = dict(wyckoff={}, swing={}, fast={})
         self.done, self.pending, self.refused = {}, set(), {}
         self.prices, self.funding_at, self.errors, self.dirty = {}, 0.0, {}, False
         self.event("info", "page_opened")
@@ -107,7 +118,9 @@ class Bot:
                     res = wyckoff.analyze(await self.api.closed_klines(sym, "60", 300), 3600, now=now())
                 else:
                     got = [await self.api.closed_klines(sym, f, 300) for f in swing.FRAMES]
-                    res = swing.analyze(dict(zip(swing.FRAMES, got)), now=now())
+                    rows = dict(zip(swing.FRAMES, got))
+                    res = swing.analyze(rows, now=now())
+                    self.found["fast"][sym] = fast.analyze(rows["5"], rows["15"])
                 was = self.found[name].get(sym, {}).get("direction", "NONE")
                 self.found[name][sym] = res.as_dict()
                 if res.verdict.direction != was:
@@ -157,6 +170,8 @@ class Bot:
             return await self._close(p, min(p.stop * d, near * d) * d, t, "trailing_stop" if p.stop != p.first_stop else "stop_loss")
         if self.state == "emergency":
             return await self._close(p, near, t, "emergency")
+        if p.book == "fast" and t - p.opened > fast.HOLD:
+            return await self._close(p, near, t, "time_exit")
         if t - p.opened > 3600:
             sw = self.fresh_found()["swing"].get(p.symbol)
             if sw and sw["reliable"] and sw["frames"].get("60") in (("bear", "turning_bear") if d > 0 else ("bull", "turning_bull")):
@@ -269,7 +284,7 @@ class Bot:
                         self.event("info", "refused", f"{book} {side} {sym}: {e}")
                     continue
                 t = now()
-                engines = {e: dict(direction=found[e][sym]["direction"]) for e in found if sym in found[e]}
+                engines = {e: dict(direction=found[e][sym]["direction"]) for e in ("wyckoff", "swing") if sym in found[e]}
                 engines["market"] = found["swing"].get(sym, {}).get("frames", {}).get("240", "unknown")
                 self.positions.append(NS(id=self.next_id, book=book, symbol=sym, side=str(side), status="pending", signal=key, created=t, opened=None, closed=None, checked=t, funded=t, qty=x.qty,
                                          leverage=x.leverage, margin=x.margin, risk=x.risk, limit=price, entry=None, exit=None, first_stop=stop, stop=stop, extreme=price, fees=0.0, funding=0.0, pnl=None, reason=None, engines=engines))
@@ -295,12 +310,12 @@ class Bot:
 
     def overview(self):
         found, t = self.fresh_found(), now()
-        rows = [r | self.prices.get(r["symbol"], {}) | {e: found[e].get(r["symbol"]) for e in found} | dict(news=None) for r in self.rows]
+        rows = [r | self.prices.get(r["symbol"], {}) | {e: found[e].get(r["symbol"]) for e in ("wyckoff", "swing")} | dict(news=None) for r in self.rows]
         ages = [t - self.prices[r["symbol"]]["at"] for r in self.rows if r["symbol"] in self.prices]
         live = bool(ages) and min(ages) < 15
         return dict(mode="demo", browser=True, simulated_feed=False, test=None, bot=dict(desired=self.state, actual=self.state, engine_alive=True),
                     feed=dict(state="live" if live else "stale" if ages else "down" if self.errors else "connecting", lag_ms=None, error=" | ".join(self.errors.values()), reconnects=0),
-                    engines={e: dict(checked=sum(r["reliable"] for s, r in found[e].items() if any(x["symbol"] == s for x in self.rows)), total=len(self.rows)) for e in found} | dict(news=dict(checked=0, total=0)),
+                    engines={e: dict(checked=sum(r["reliable"] for s, r in found[e].items() if any(x["symbol"] == s for x in self.rows)), total=len(self.rows)) for e in ("wyckoff", "swing")} | dict(news=dict(checked=0, total=0)),
                     markets=[r for r in rows if r.get("last")])
 
     def books(self):
@@ -308,7 +323,7 @@ class Bot:
         for b in ACCOUNTS:
             mine = [p for p in self.positions if p.book == b]
             shut = [dict(pnl=p.pnl, fees=p.fees, funding=p.funding, symbol=p.symbol, market=p.engines.get("market", "unknown")) for p in mine if p.status == "closed"]
-            out.append(dict(name=b, engines=BOOKS[b], open=sum(p.status == "open" for p in mine), curve=self.curves[b], **report(shut, [v for _, v in self.curves[b]], CAPITAL, self.equity(b))))
+            out.append(dict(name=b, engines=BOOKS.get(b, ()), open=sum(p.status == "open" for p in mine), curve=self.curves[b], **report(shut, [v for _, v in self.curves[b]], CAPITAL, self.equity(b))))
         return out
 
     def command(self, name):

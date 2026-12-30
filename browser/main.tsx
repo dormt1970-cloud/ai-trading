@@ -11,13 +11,14 @@ import { LiveProvider } from "@/lib/live";
 import { usePathname } from "./nav";
 
 // The screens are the server version's. Here a worker in this page answers instead of a server.
+declare const VERSION: string;
 const KEY = "ai-trading-page-1", read = () => { try { return localStorage.getItem(KEY) ?? ""; } catch { return ""; } };
 try { if (!localStorage.getItem("lang")) localStorage.setItem("lang", "he"); } catch {}
 const boot = document.getElementById("boot")!, real = window.fetch.bind(window);
 const STEPS = ["", "מוריד את מנוע הבוט (בפעם הראשונה כ-10MB)…", "מפעיל את המנועים…", "קורא מחירים אמיתיים מהבורסה וסורק את השוק. זה לוקח עד דקה…"];
 
 function run() {
-  const worker = new Worker("worker.js" + location.search, { type: "module" });
+  const worker = new Worker(`worker.js?v=${VERSION}&${location.search.slice(1)}`, { type: "module" });
   const open = new Map<number, (v: string) => void>();
   let n = 0, source = "", push: ((s: string) => void) | null = null, shown = false;
   const ask = (path: string, body?: string) => new Promise<string>((done) => { open.set(++n, done); worker.postMessage({ type: "ask", id: n, path, body }); });

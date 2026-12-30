@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useT, type Key } from "@/lib/i18n";
 import { pct, useLive, usd, when, type Book, type Test } from "@/lib/live";
 
-const COLOR = { strict: "#9bd3f5", no_news: "#f2c14e", wyckoff: "#35c993", swing: "#d99bf0" };
+const COLOR = { strict: "#9bd3f5", no_news: "#f2c14e", wyckoff: "#35c993", swing: "#d99bf0", fast: "#c4c9cf" };
 const tone = (v: number | null) => (v ? (v > 0 ? "text-up" : "text-down") : "");
 
 export function TestProgress({ test }: { test: Test | null }) {
@@ -33,7 +33,7 @@ export function Books({ books, browser }: { books: Book[]; browser?: boolean }) 
   return <section className="panel p-5"><h2 className="text-lg font-semibold">{t("books")}</h2><p className="text-dim mb-4 max-w-3xl">{t(browser ? "books_browser" : "books_note")}</p>
     <Curves books={books} />
     <div className="grid gap-x-6 sm:grid-cols-2 xl:grid-cols-[repeat(auto-fit,minmax(200px,1fr))] mt-4">{books.map((b) => <article key={b.name} className="border-t border-line py-3">
-      <h3 className="font-semibold flex items-center gap-2"><i className="w-4 h-1 rounded" style={{ background: COLOR[b.name] }} />{t(`b_${b.name}`)}</h3>
+      <h3 className="font-semibold flex items-center gap-2"><i className="w-4 h-1 rounded" style={{ background: COLOR[b.name] }} />{t(`b_${b.name}`)}</h3>{b.name === "fast" && <p className="text-dim">{t("fast_note")}</p>}
       <p className="text-xl"><span className={`num ${tone(b.net)}`}>{usd(b.net)} USDT</span></p>
       <dl>{([["trades", String(b.trades)], ["winrate", b.win_rate == null ? "–" : `${(b.win_rate * 100).toFixed(0)}%`], ["pf", b.profit_factor?.toFixed(2) ?? "–"], ["expect", usd(b.expectancy)], ["drawdown", pct(b.drawdown).replace("+", "")], ["fees", b.fees.toFixed(2)], ["funding", b.funding.toFixed(2)]] as [Key, string][]).map(([k, v]) => <div key={k} className="flex justify-between"><dt className="text-dim">{t(k)}</dt><dd className="num">{v}</dd></div>)}</dl></article>)}</div>
   </section>;
@@ -41,7 +41,7 @@ export function Books({ books, browser }: { books: Book[]; browser?: boolean }) 
 
 export function BookTabs({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const { t } = useT(), { data } = useLive();
-  return <div className="flex flex-wrap gap-1 mb-4" role="group" aria-label={t("account")}>{["all", "strict", "no_news", "wyckoff", "swing"].filter((k) => !(data?.browser && k === "strict")).map((k) => <button key={k} aria-pressed={value === k} onClick={() => onChange(k)} className={`btn ${value === k ? "!bg-ice text-bg" : ""}`}>{t((k === "all" ? "all" : `b_${k}`) as Key)}</button>)}</div>;
+  return <div className="flex flex-wrap gap-1 mb-4" role="group" aria-label={t("account")}>{["all", "strict", "no_news", "wyckoff", "swing", "fast"].filter((k) => k !== (data?.browser ? "strict" : "fast")).map((k) => <button key={k} aria-pressed={value === k} onClick={() => onChange(k)} className={`btn ${value === k ? "!bg-ice text-bg" : ""}`}>{t((k === "all" ? "all" : `b_${k}`) as Key)}</button>)}</div>;
 }
 
 export function Groups({ book }: { book: Book }) {
