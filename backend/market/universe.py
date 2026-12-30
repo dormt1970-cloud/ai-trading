@@ -8,7 +8,7 @@ import asyncio
 import time
 from math import log10
 
-from market.bybit import INTERVALS, BybitError, BybitPublic
+from market.base import INTERVALS, BybitError
 from strategies.wyckoff import data_problem
 
 STABLES = {"USDC", "USDE", "DAI", "FDUSD", "TUSD", "USDD", "PYUSD", "USDP", "BUSD", "USD1", "RLUSD", "USTC", "EUR", "USDS"}
@@ -94,7 +94,7 @@ def merge(current: list[str], ranked: list[dict], pending: set[str], size: int =
     return sorted((rows[s] for s in chosen), key=lambda r: -r["score"]), waiting
 
 
-async def scan(api: BybitPublic, current: list[dict], pending: set[str], size: int = 10) -> tuple[list[dict], set[str]]:
+async def scan(api, current: list[dict], pending: set[str], size: int = 10) -> tuple[list[dict], set[str]]:
     instruments, tickers = await api.instruments(), await api.tickers()
     ok, old = eligible(instruments), {r["symbol"]: r for r in current}
     rows = sorted((s for t in tickers if t.get("symbol") in ok and (s := score(t))), key=lambda r: -r["score"])

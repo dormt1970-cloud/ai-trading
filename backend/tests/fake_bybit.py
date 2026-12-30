@@ -10,6 +10,7 @@ import time
 from email.utils import formatdate
 
 from fastapi import FastAPI, Response, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
 
 from tests.patterns import accumulation, mirror, mirror_frames, swing_story
 
@@ -17,8 +18,9 @@ COINS = {"BTC": (91000, 9e9), "ETH": (3150, 5e9), "SOL": (188, 2.4e9), "XRP": (2
          "SUI": (2.9, 5e8), "ADA": (.72, 4e8), "LINK": (17.4, 3.5e8), "AVAX": (24.8, 3e8), "LTC": (96, 2.2e8), "TINY": (.01, 1e6)}
 price = {c: float(p) for c, (p, _) in COINS.items()}
 app = FastAPI()
+app.add_middleware(CORSMiddleware, allow_origins=["*"])
 drop = {"now": False}
-STEP = {"5": 300, "15": 900, "60": 3600, "240": 14400, "D": 86400}
+STEP = {"1": 60, "5": 300, "15": 900, "60": 3600, "240": 14400, "D": 86400}
 
 
 def tick_size(p: float) -> float:
@@ -132,7 +134,8 @@ async def stream(ws: WebSocket):
                 return
             for topic in list(subs):
                 c = topic[8:-4]
-                price[c] *= 1 + random.gauss(0, .0002)
+                # pulled back to its base, so that a waiting limit order is always reached
+                price[c] *= 1 + random.gauss(0, .0002) + .02 * (COINS[c][0] / price[c] - 1)
                 full = ticker(c)
                 data = {k: full[k] for k in ("symbol", "lastPrice", "bid1Price", "ask1Price")}  # a delta: other fields omitted
                 await ws.send_text(json.dumps(dict(topic=topic, type="delta", ts=int(time.time() * 1000), data=data)))
@@ -148,6 +151,73 @@ async def stream(ws: WebSocket):
                 await ws.send_text('{"success":true,"ret_msg":"","op":"subscribe"}')
             else:
                 subs -= set(m["args"])
+    except (WebSocketDisconnect, RuntimeError):
+        pass
+    finally:
+        task.cancel()
+
+
+# ---- the same invented market in OKX's format, for the page's second source ----
+def okx(data):
+    return dict(code="0", msg="", data=data)
+
+
+def okx_row(c):
+    t = ticker(c)
+    return dict(instType="SWAP", instId=c + "-USDT-SWAP", last=t["lastPrice"], askPx=t["ask1Price"], bidPx=t["bid1Price"], askSz="10", bidSz="10", open24h=str(COINS[c][0]),
+                high24h=t["highPrice24h"], low24h=t["lowPrice24h"], volCcy24h=str(COINS[c][1] / price[c]), vol24h="1", ts=str(int(time.time() * 1000)))
+
+
+@app.get("/api/v5/market/tickers")
+def okx_tickers():
+    return okx([okx_row(c) for c in COINS])
+
+
+@app.get("/api/v5/public/instruments")
+def okx_instruments():
+    return okx([dict(instId=c + "-USDT-SWAP", settleCcy="USDT", ctVal="0.01", ctMult="1", lotSz="0.1", minSz="0.1", maxMktSz="1000000", tickSz=i["priceFilter"]["tickSize"], state="live", listTime="1600000000000")
+                for c in [*COINS, "KBSTOCK"] for i in [inst(c, c)]])
+
+
+@app.get("/api/v5/market/books")
+def okx_books(instId: str, sz: int = 1):
+    r = orderbook(instId.replace("-USDT-SWAP", "USDT"), sz)["result"]
+    return okx([{k: [[p, str(float(q) * 100), "0", "1"] for p, q in r[f]] for k, f in (("bids", "b"), ("asks", "a"))}])
+
+
+@app.get("/api/v5/market/candles")
+def okx_candles(instId: str, bar: str, limit: int = 100):
+    iv = {"1m": "1", "5m": "5", "15m": "15", "1H": "60", "4H": "240", "1Dutc": "D"}[bar]
+    return okx([[r[0], *r[1:5], "1", r[5], "1", "1"] for r in kline(instId.replace("-USDT-SWAP", "USDT"), iv, limit)["result"]["list"]])
+
+
+@app.get("/api/v5/public/funding-rate-history")
+def okx_funding(instId: str):
+    return okx([])
+
+
+@app.websocket("/ws/v5/public")
+async def okx_stream(ws: WebSocket):
+    await ws.accept()
+    subs: set[str] = set()
+
+    async def push():
+        while True:
+            await asyncio.sleep(.3)
+            for i in list(subs):
+                await ws.send_text(json.dumps(dict(arg=dict(channel="tickers", instId=i), data=[okx_row(i.split("-")[0])])))
+
+    task = asyncio.create_task(push())
+    try:
+        while True:
+            m = await ws.receive_text()
+            if m == "ping":
+                await ws.send_text("pong")
+                continue
+            m = json.loads(m)
+            ids = {a["instId"] for a in m["args"]}
+            subs = subs | ids if m["op"] == "subscribe" else subs - ids
+            await ws.send_text(json.dumps(dict(event=m["op"], arg=m["args"][0])))
     except (WebSocketDisconnect, RuntimeError):
         pass
     finally:

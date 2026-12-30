@@ -16,6 +16,8 @@ export type Position = { id: number; book: BookName; symbol: string; side: "LONG
 export type Market = { wyckoff: Wyckoff | null; swing: Swing | null; news: NewsView | null; depth: number; symbol: string; base: string; tick: string; last: number; mark: number; change: number; high: number; low: number; turnover: number; funding: number; score: number; spread_bps: number; range_pct: number };
 export type Overview = {
   mode: "demo"; simulated_feed: boolean;
+  /** Set when the bot runs inside this page instead of on a server. */
+  browser?: boolean; source?: string;
   feed: { state: "live" | "stale" | "connecting" | "down"; lag_ms: number | null; error: string; reconnects: number };
   bot: { desired: string; actual: string; engine_alive: boolean };
   test: Test | null;

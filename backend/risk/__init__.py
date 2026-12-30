@@ -1,9 +1,13 @@
 """Position size and the checks that every order must pass, whatever the engines say."""
+from __future__ import annotations
+
 from dataclasses import dataclass
 from decimal import ROUND_DOWN, Decimal
 from math import ceil
+from typing import TYPE_CHECKING
 
-from core.schemas import RiskSettings
+if TYPE_CHECKING:
+    from core.schemas import RiskSettings
 
 TAKER, MAKER = 0.00055, 0.0002  # Bybit non-VIP perpetual fees
 SLIPPAGE = 0.0003               # assumed loss versus the visible price on market orders and stops

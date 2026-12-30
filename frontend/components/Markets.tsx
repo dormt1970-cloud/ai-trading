@@ -47,18 +47,18 @@ export function Rules({ m, engine }: { m: Market; engine: EngineName }) {
   </>;
 }
 
-export function MarketTable({ rows, selected, onSelect }: { rows: Market[]; selected: string; onSelect: (s: string) => void }) {
+export function MarketTable({ rows, selected, onSelect, news = true }: { rows: Market[]; selected: string; onSelect: (s: string) => void; news?: boolean }) {
   const { t } = useT();
   return <>
     <div className="hidden md:block panel overflow-x-auto"><table className="w-full whitespace-nowrap">
-      <thead><tr className="text-dim">{(["symbol", "wyckoff", "swing", "newsE", "price", "change", "score", "turnover", "depth", "spread", "range", "funding"] as const).map((k) => <th key={k} className="text-start font-normal px-3 py-3">{t(k)}</th>)}</tr></thead>
+      <thead><tr className="text-dim">{(["symbol", "wyckoff", "swing", "newsE", "price", "change", "score", "turnover", "depth", "spread", "range", "funding"] as const).filter((k) => news || k !== "newsE").map((k) => <th key={k} className="text-start font-normal px-3 py-3">{t(k)}</th>)}</tr></thead>
       <tbody>{rows.map((m) => <tr key={m.symbol} onClick={() => onSelect(m.symbol)} className={`border-t border-line cursor-pointer [&>td]:px-3 [&>td]:py-1 ${m.symbol === selected ? "bg-raise" : "hover:bg-raise/50"}`}>
-        <td><button aria-pressed={m.symbol === selected} className="font-medium min-h-10 cursor-pointer">{m.symbol}</button></td><td><Badge w={m.wyckoff} /></td><td><Badge w={m.swing} /></td><td><Badge w={m.news} /></td><td><Price m={m} /></td><td><span className={`num ${tone(m.change)}`}>{pct(m.change)}</span></td>
+        <td><button aria-pressed={m.symbol === selected} className="font-medium min-h-10 cursor-pointer">{m.symbol}</button></td><td><Badge w={m.wyckoff} /></td><td><Badge w={m.swing} /></td>{news && <td><Badge w={m.news} /></td>}<td><Price m={m} /></td><td><span className={`num ${tone(m.change)}`}>{pct(m.change)}</span></td>
         <td><span className="num">{m.score.toFixed(0)}</span></td><td><span className="num">{compact(m.turnover)}</span></td><td><span className="num">{compact(m.depth)}</span></td><td><span className="num">{m.spread_bps.toFixed(2)}</span></td><td><span className="num">{m.range_pct.toFixed(1)}%</span></td><td><span className="num">{pct(m.funding, 4)}</span></td></tr>)}</tbody>
     </table></div>
     <div className="md:hidden grid gap-2">{rows.map((m) => <button key={m.symbol} aria-pressed={m.symbol === selected} onClick={() => onSelect(m.symbol)} className={`rounded-[10px] p-4 text-start cursor-pointer ${m.symbol === selected ? "bg-raise" : "bg-panel"}`}>
       <span className="flex justify-between text-lg"><b className="font-semibold">{m.symbol}</b><Price m={m} /></span>
-      <span className="grid grid-cols-[72px_1fr] gap-y-2 items-center my-2"><span className="text-dim">Wyckoff</span><span><Badge w={m.wyckoff} /></span><span className="text-dim">Swing</span><span><Badge w={m.swing} /></span><span className="text-dim">{t("newsE")}</span><span><Badge w={m.news} /></span></span>
+      <span className="grid grid-cols-[72px_1fr] gap-y-2 items-center my-2"><span className="text-dim">Wyckoff</span><span><Badge w={m.wyckoff} /></span><span className="text-dim">Swing</span><span><Badge w={m.swing} /></span>{news && <><span className="text-dim">{t("newsE")}</span><span><Badge w={m.news} /></span></>}</span>
       <span className="grid grid-cols-2 gap-x-6 mt-2 text-[14px]">{[[t("change"), pct(m.change)], [t("turnover"), compact(m.turnover)], [t("depth"), compact(m.depth)], [t("spread"), m.spread_bps.toFixed(2)]].map(([k, v]) => <span key={k} className="flex justify-between gap-2"><span className="text-dim">{k}</span><span className="num">{v}</span></span>)}</span></button>)}</div>
   </>;
 }

@@ -7,11 +7,8 @@ import time
 
 import httpx
 
-INTERVALS = {"1": 60, "5": 300, "15": 900, "60": 3600, "240": 14400, "D": 86400}
+from market.base import INTERVALS, BybitError
 
-
-class BybitError(RuntimeError):
-    pass
 
 
 class BybitPublic:
