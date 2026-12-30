@@ -1,0 +1,18 @@
+# Adds HTTPS for a server on the internet. Use together with docker-compose.yml:
+#   docker compose -f docker-compose.yml -f docker-compose.server.yml up --build -d
+services:
+  api:
+    ports: !reset []
+    environment: { COOKIE_SECURE: "true" }
+  web:
+    ports: !reset []
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:/data"]
+    depends_on: [web, api]
+
+volumes: { caddy: {} }

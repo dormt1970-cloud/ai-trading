@@ -1,0 +1,18 @@
+@import "tailwindcss";
+@theme {
+  --color-bg: #121315; --color-panel: #1a1c1f; --color-raise: #24272b; --color-line: #30343a;
+  --color-ink: #f1f2f0; --color-dim: #a3a9b0; --color-ice: #9bd3f5; --color-up: #35c993; --color-down: #ff6f69; --color-warn: #f2c14e;
+  --font-sans: "IBM Plex Sans", "IBM Plex Sans Hebrew", system-ui, sans-serif;
+}
+:root { color-scheme: dark; }
+body { background: var(--color-bg); color: var(--color-ink); font-size: 15px; line-height: 1.5; }
+.num { direction: ltr; unicode-bidi: isolate; font-variant-numeric: tabular-nums; }
+.panel { background: var(--color-panel); border-radius: 10px; }
+.btn { min-height: 44px; padding: 0 16px; border-radius: 8px; background: var(--color-raise); font-weight: 500; cursor: pointer; transition: background .15s; }
+.btn:hover:not(:disabled) { background: var(--color-line); } .btn:disabled { opacity: .4; cursor: default; }
+.field { min-height: 44px; width: 100%; border-radius: 8px; border: 1px solid var(--color-line); background: var(--color-bg); padding: 0 12px; font-size: 16px; }
+:focus-visible { outline: 2px solid var(--color-ice); outline-offset: 2px; }
+dialog { color: inherit; margin: auto; } dialog::backdrop { background: rgb(0 0 0 / .65); }
+@keyframes flash { from { background: color-mix(in srgb, currentColor 22%, transparent); } }
+.flash { animation: flash .6s ease-out; border-radius: 4px; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

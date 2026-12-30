@@ -1,0 +1,40 @@
+name: ai-trading
+x-db-url: &db-url postgresql+asyncpg://trader:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/trading
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: trader
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: trading
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U trader -d trading"]
+      interval: 3s
+      retries: 20
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: *db-url
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
+    ports: ["${BIND:-127.0.0.1}:8000:8000"]
+    depends_on: { db: { condition: service_healthy } }
+
+  engine:
+    build: ./backend
+    command: ["python", "-m", "engine.main"]
+    restart: unless-stopped
+    environment: { DATABASE_URL: *db-url }
+    depends_on: { db: { condition: service_healthy } }
+
+  web:
+    build: ./frontend
+    restart: unless-stopped
+    ports: ["${BIND:-127.0.0.1}:3000:3000"]
+    depends_on: [api]
+
+volumes: { db: {} }
