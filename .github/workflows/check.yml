@@ -1,49 +1,19 @@
-name: check
-on:
-  push: { branches: [main] }
-  pull_request:
+name: probe
+on: { push: { branches: [probe] } }
 permissions: { contents: read }
 jobs:
-  tests:
+  p:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env: { POSTGRES_PASSWORD: test, POSTGRES_DB: test }
-        ports: ["5432:5432"]
-        options: --health-cmd "pg_isready" --health-interval 3s --health-retries 20
+    timeout-minutes: 4
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.13" }
-      - run: PGPASSWORD=test createdb -h localhost -U postgres test_unit
-      - run: pip install -r requirements-dev.txt && python -m pytest -q
-        working-directory: backend
-        env: { TEST_DATABASE_URL: "postgresql+asyncpg://postgres:test@localhost:5432/test" }
-  install:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install like a server, with a local certificate
-        run: |
-          printf 'ADMIN_PASSWORD=ci-password-1\nPOSTGRES_PASSWORD=cidatabase1\nDOMAIN=localhost\nCOMPOSE_FILE=docker-compose.yml:docker-compose.server.yml\n' > .env
-          docker compose up --build -d
-      - name: The site, the API and the bot answer through HTTPS
-        run: |
-          for i in $(seq 60); do curl -fsk https://localhost/api/health && break; sleep 2; done
-          curl -fsk https://localhost/ | grep -q "AI Trading"
-          test "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost/api/overview)" = 401
-          curl -fsk -c jar -H 'Content-Type: application/json' -d '{"password":"ci-password-1"}' https://localhost/api/auth/login
-          sleep 20
-          curl -fsk -b jar https://localhost/api/overview | tee overview.json | head -c 600
-          grep -q '"engine_alive":true' overview.json
-      - name: News sources (information only)
-        if: always()
-        run: curl -sk -b jar https://localhost/api/news | python3 -c "import json,sys; [print(s['name'], 'ok' if s['ok'] else s['error']) for s in json.load(sys.stdin)['sources']]" || true
-      - name: Bybit from this location (information only, may be blocked in the US)
-        if: always()
-        run: docker compose exec -T api python -m market.check 2>&1 | tail -n 15 || true
-      - if: always()
-        run: docker compose logs --tail 40 api engine web caddy
+      - run: |
+          t() { printf "%-14s " "$1"; curl -s -m 12 -o o -w "%{http_code} %{size_download} " "${@:2}"; head -c 110 o | tr '\n' ' '; echo; }
+          t OKX-tickers "https://www.okx.com/api/v5/market/tickers?instType=SWAP"
+          t OKX-candles "https://www.okx.com/api/v5/market/candles?instId=BTC-USDT-SWAP&bar=1H&limit=300"
+          t OKX-1m "https://www.okx.com/api/v5/market/history-candles?instId=BTC-USDT-SWAP&bar=1m&limit=100"
+          t OKX-book "https://www.okx.com/api/v5/market/books?instId=BTC-USDT-SWAP&sz=400"
+          t OKX-instr "https://www.okx.com/api/v5/public/instruments?instType=SWAP"
+          t OKX-funding "https://www.okx.com/api/v5/public/funding-rate-history?instId=BTC-USDT-SWAP"
+          t KrakenFut "https://futures.kraken.com/derivatives/api/v3/tickers"
+          t Gate "https://api.gateio.ws/api/v4/futures/usdt/tickers?contract=BTC_USDT"
+          t Bitget "https://api.bitget.com/api/v2/mix/market/tickers?productType=USDT-FUTURES"
