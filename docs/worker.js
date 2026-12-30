@@ -140,7 +140,7 @@ onmessage = async ({ data }) => {
     const { loadPyodide } = await import(`${PYODIDE}pyodide.mjs`);
     const py = await loadPyodide({ indexURL: PYODIDE });
     tell("step", 2);
-    const files = await (await fetch("python.json?v=mya0901n")).json();
+    const files = await (await fetch("python.json?v=mya0xhx4")).json();
     for (const [name, text] of Object.entries(files)) { const dir = "/bot/" + name.split("/").slice(0, -1).join("/"); py.FS.mkdirTree(dir); py.FS.writeFile("/bot/" + name, text); }
     py.runPython("import sys; sys.path.insert(0, '/bot')");
     bot = py.pyimport("bot").Bot(ask, ready, follow, (json) => tell("save", json), data.saved || "");

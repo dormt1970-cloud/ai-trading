@@ -12,7 +12,7 @@ await build({ entryPoints: [here + "/main.tsx"], bundle: true, format: "esm", ta
   } }] });
 const css = F + "/.next/static/chunks/";
 fs.writeFileSync(out + "/app.css", fs.readdirSync(css).filter((f) => f.endsWith(".css")).map((f) => fs.readFileSync(css + f, "utf8")).join("\n").replace(/@font-face\s*{[^}]*}/g, ""));
-const py = { "bot.py": here + "/bot.py", "fast.py": here + "/fast.py", "execution_stats.py": B + "/execution/stats.py", "market/__init__.py": B + "/market/__init__.py" };
+const py = { "bot.py": here + "/bot.py", "execution_stats.py": B + "/execution/stats.py", "market/__init__.py": B + "/market/__init__.py" };
 for (const f of ["market/base.py", "market/universe.py", "risk/__init__.py", "strategies/__init__.py", "strategies/books.py", "strategies/wyckoff.py", "strategies/swing.py"]) py[f] = B + "/" + f;
 fs.writeFileSync(out + "/python.json", JSON.stringify(Object.fromEntries(Object.entries(py).map(([k, v]) => [k, fs.readFileSync(v, "utf8")]))));
 fs.writeFileSync(out + "/index.html", fs.readFileSync(here + "/index.html", "utf8").replace("app.css", `app.css?v=${V}`).replace("app.js", `app.js?v=${V}`));

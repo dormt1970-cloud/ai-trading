@@ -2,8 +2,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
 const en = {
-  b_fast: "Quick demonstration", fast_note: "Easy rules, only to show the bot at work. Says nothing about your method.", r_time_exit: "An hour passed",
-  browser_only: "The bot runs only while this page is open.", live_word: "live", equity_browser: "Paper money on real prices. This account trades when Wyckoff and Swing agree.", books_browser: "Four paper accounts of 1,000 USDT each, trading side by side. The quick demonstration trades most.", gate_browser: "Wyckoff and Swing must agree. Then the risk check decides size, or refuses. News cannot be read from inside a page.",
+  browser_only: "The bot runs only while this page is open.", live_word: "live", equity_browser: "Paper money on real prices. This account trades when Wyckoff and Swing agree.", books_browser: "Three paper accounts of 1,000 USDT each, trading side by side. Swing usually trades most.", gate_browser: "Wyckoff and Swing must agree. Then the risk check decides size, or refuses. News cannot be read from inside a page.",
   paper: "Paper money", equity: "Account value", equity_note: "Paper money on real prices. Specified rule: all three engines agree.", open_now: "Open now", pf: "Profit factor", expect: "Average per trade", fees: "Fees", few: "Fewer than 30 closed trades. Too few to say whether the rule works.",
   test: "30-day test", test_wait: "Not started. Press Start and the clock begins.", test_day: "Day", test_of: "of", test_off: "Bot offline so far", test_done: "The test period is over. No new trades open; positions that are still open are managed to the end.", hours: "h",
   books: "What each engine adds", books_note: "Four paper accounts of 1,000 USDT each. Only the first follows your rule. The others are for comparison, because full agreement is rare.",
@@ -50,8 +49,7 @@ const en = {
 };
 type Key = keyof typeof en;
 const he: Record<Key, string> = {
-  b_fast: "הדגמה מהירה", fast_note: "תנאים קלים, רק כדי לראות את הבוט פועל. לא מלמד כלום על השיטה שלך.", r_time_exit: "עברה שעה",
-  browser_only: "הבוט רץ רק כל עוד הדף הזה פתוח.", live_word: "בזמן אמת", equity_browser: "כסף וירטואלי על מחירים אמיתיים. החשבון הזה סוחר כש-Wyckoff ו-Swing מסכימים.", books_browser: "ארבעה חשבונות וירטואליים של 1,000 USDT שסוחרים במקביל. ההדגמה המהירה סוחרת הכי הרבה.", gate_browser: "Wyckoff ו-Swing חייבים להסכים. אחר כך בדיקת הסיכון קובעת גודל, או מסרבת. חדשות אי אפשר לקרוא מתוך דף.",
+  browser_only: "הבוט רץ רק כל עוד הדף הזה פתוח.", live_word: "בזמן אמת", equity_browser: "כסף וירטואלי על מחירים אמיתיים. החשבון הזה סוחר כש-Wyckoff ו-Swing מסכימים.", books_browser: "שלושה חשבונות וירטואליים של 1,000 USDT שסוחרים במקביל. Swing בדרך כלל סוחר הכי הרבה.", gate_browser: "Wyckoff ו-Swing חייבים להסכים. אחר כך בדיקת הסיכון קובעת גודל, או מסרבת. חדשות אי אפשר לקרוא מתוך דף.",
   paper: "כסף וירטואלי", equity: "שווי החשבון", equity_note: "כסף וירטואלי על מחירים אמיתיים. לפי הכלל שהגדרת: הסכמה של שלושת המנועים.", open_now: "פתוחות עכשיו", pf: "Profit factor", expect: "ממוצע לעסקה", fees: "עמלות", few: "פחות מ-30 עסקאות סגורות. מעט מדי כדי לדעת אם הכלל עובד.",
   test: "מבחן 30 יום", test_wait: "עוד לא התחיל. השעון מתחיל בלחיצה על הפעלה.", test_day: "יום", test_of: "מתוך", test_off: "זמן שהבוט היה כבוי", test_done: "תקופת המבחן הסתיימה. לא נפתחות עסקאות חדשות, ופוזיציות פתוחות מנוהלות עד הסוף.", hours: "שעות",
   books: "מה כל מנוע מוסיף", books_note: "ארבעה חשבונות וירטואליים של 1,000 USDT. רק הראשון פועל לפי הכלל שלך. האחרים להשוואה, כי הסכמה מלאה היא נדירה.",
