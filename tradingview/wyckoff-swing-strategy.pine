@@ -1,0 +1,335 @@
+//@version=6
+// Wyckoff + Swing, paper test. An approximation of the server bot: no news engine, one coin per chart.
+// Swing and the combined mode: 15 minute chart. Wyckoff only: 1 hour chart.
+// Decisions use closed candles only. Orders fill at the next candle's open.
+strategy("Wyckoff + Swing (paper test)", shorttitle="WS test", overlay=true, initial_capital=1000, pyramiding=0, commission_type=strategy.commission.percent, commission_value=0.085, margin_long=20, margin_short=20, max_bars_back=500, calc_on_every_tick=false, process_orders_on_close=false)
+
+string M1 = "Swing only"
+string M2 = "Wyckoff only"
+string M3 = "Wyckoff and Swing"
+string mode = input.string(M1, "Mode", options=[M1, M2, M3])
+int fromTime = input.time(timestamp("01 Jan 2020 00:00 +0000"), "Count trades from")
+float riskUsd = input.float(5, "Risk per trade (USDT)", minval=0.5, maxval=5, step=0.5)
+float marginPct = input.float(12, "Max margin (% of capital)", minval=1, maxval=12)
+float maxLev = input.float(5, "Max leverage", minval=1, maxval=5)
+// 0.055% taker fee + 0.03% assumed slippage, the same number as commission_value above
+float COST = 0.00085
+
+// ---------- Wyckoff, written once in "long space". Short passes prices multiplied by -1. ----------
+// History travels in arrays (index 0 = current candle), because a function that is called
+// only on some candles would otherwise see gaps in its history.
+f_range(array<float> h, array<float> l, array<float> c, int n, float a) =>
+    float lo = array.get(l, 1)
+    float hi = array.get(h, 1)
+    float total = 0.0
+    for k = 1 to n
+        lo := math.min(lo, array.get(l, k))
+        hi := math.max(hi, array.get(h, k))
+        total := total + array.get(c, k)
+    float height = hi - lo
+    bool ok = height >= 3 * a and height <= 14 * a
+    if ok
+        int lowVisits = 0
+        int highVisits = 0
+        int lastLow = -1000
+        int lastHigh = -1000
+        float mean = total / n
+        float mid = (n - 1) / 2.0
+        float cov = 0.0
+        for j = 0 to n - 1
+            int k = n - j
+            if array.get(l, k) <= lo + 0.2 * height
+                if j - lastLow >= 4
+                    lowVisits := lowVisits + 1
+                lastLow := j
+            if array.get(h, k) >= hi - 0.2 * height
+                if j - lastHigh >= 4
+                    highVisits := highVisits + 1
+                lastHigh := j
+            cov := cov + (j - mid) * (array.get(c, k) - mean)
+        float slope = cov / (n * (n * n - 1) / 12.0)
+        ok := lowVisits >= 2 and highVisits >= 2 and math.abs(slope) * n <= 0.35 * height
+    [ok, lo, hi]
+
+f_trendBefore(array<float> h, array<float> c, int n, float lo, float hi, float oldAtr) =>
+    float top = array.get(h, n + 1)
+    float total = 0.0
+    for k = n + 1 to n + 40
+        top := math.max(top, array.get(h, k))
+        total := total + array.get(c, k)
+    top >= hi + 2 * oldAtr and total / 40 > (lo + hi) / 2
+
+f_remember(array<float> box, float x) =>
+    array.unshift(box, x)
+    if array.size(box) > 170
+        array.pop(box)
+    array.size(box)
+
+f_wyckoffSide(float h, float l, float c, float v, float a, float va) =>
+    var int stage = 0
+    var float sup = na
+    var float res = na
+    var float ext = na
+    var float top = na
+    var float springVol = na
+    var float avgVol = na
+    var float unit = na
+    var int mark = 0
+    var int firedAt = -1000
+    var float firedStop = na
+    var float firedRes = na
+    var array<float> hs = array.new<float>()
+    var array<float> ls = array.new<float>()
+    var array<float> cs = array.new<float>()
+    var array<float> ats = array.new<float>()
+    f_remember(hs, h)
+    f_remember(ls, l)
+    f_remember(cs, c)
+    int stored = f_remember(ats, a)
+    if stage == 1
+        ext := math.min(ext, l)
+        springVol := math.max(springVol, v)
+        if sup - ext > 1.5 * unit
+            stage := 0
+        else if c > sup
+            stage := springVol >= 1.3 * avgVol ? 2 : 0
+            mark := bar_index
+            top := h
+        else if bar_index - mark >= 2
+            stage := 0
+    else if stage == 2
+        if l < ext or c < sup or bar_index - mark > 20
+            stage := 0
+        else if top - sup >= 0.25 * (res - sup) and l <= sup + math.min(0.35 * (res - sup), 0.5 * (top - sup))
+            stage := v <= 0.8 * springVol ? 3 : 0
+            mark := bar_index
+        else
+            top := math.max(top, h)
+    else if stage == 3
+        float size = h - l
+        if l < ext or c < sup or bar_index - mark > 20
+            stage := 0
+        else if c > res and size >= 1.2 * array.get(ats, 1) and c >= l + 0.67 * size and v >= 1.5 * va
+            stage := 0
+            firedAt := bar_index
+            firedStop := ext - 0.2 * a
+            firedRes := res
+    if stage == 0 and firedAt != bar_index and stored >= 170
+        float lowest = array.get(ls, 1)
+        int done = 0
+        for i = 0 to 5
+            int n = i == 0 ? 30 : i == 1 ? 40 : i == 2 ? 55 : i == 3 ? 75 : i == 4 ? 100 : 120
+            for k = done + 1 to n
+                lowest := math.min(lowest, array.get(ls, k))
+            done := n
+            if l > lowest - 0.1 * array.get(ats, 1)
+                break
+            [ok, lo, hi] = f_range(hs, ls, cs, n, array.get(ats, 1))
+            if ok and lo - l <= 1.5 * array.get(ats, 1)
+                if f_trendBefore(hs, cs, n, lo, hi, array.get(ats, n))
+                    sup := lo
+                    res := hi
+                    ext := l
+                    top := h
+                    springVol := v
+                    avgVol := va
+                    unit := array.get(ats, 1)
+                    mark := bar_index
+                    stage := c > lo ? (v >= 1.3 * va ? 2 : 0) : 1
+                    break
+    if c < firedRes - 0.5 * a
+        firedAt := -1000
+    int active = bar_index - firedAt <= 6 ? 1 : 0
+    [active, firedStop]
+
+f_wyckoff() =>
+    float a = ta.atr(14)
+    float va = ta.sma(volume, 20)[1]
+    [upOn, upStop] = f_wyckoffSide(high, low, close, volume, a, va)
+    [dnOn, dnStop] = f_wyckoffSide(-low, -high, -close, volume, a, va)
+    [upOn, upStop, dnOn, -dnStop]
+
+f_wyckoffClosed() =>
+    [upOn, upStop, dnOn, dnStop] = f_wyckoff()
+    [upOn[1], upStop[1], dnOn[1], dnStop[1]]
+
+// ---------- Swing points and market structure ----------
+f_swings() =>
+    float a = ta.atr(14)
+    float ph = ta.pivothigh(high, 2, 2)
+    float pl = ta.pivotlow(low, 2, 2)
+    var float h1 = na
+    var float h2 = na
+    var float l1 = na
+    var float l2 = na
+    var int lastKind = 0
+    var float lastPrice = na
+    var array<float> highs = array.new<float>()
+    var array<float> lows = array.new<float>()
+    if not na(ph)
+        if lastKind == 1
+            if ph > lastPrice
+                h2 := ph
+                lastPrice := ph
+                array.set(highs, array.size(highs) - 1, ph)
+        else if lastKind == 0 or math.abs(ph - lastPrice) >= a
+            h1 := h2
+            h2 := ph
+            lastKind := 1
+            lastPrice := ph
+            array.push(highs, ph)
+    if not na(pl)
+        if lastKind == -1
+            if pl < lastPrice
+                l2 := pl
+                lastPrice := pl
+                array.set(lows, array.size(lows) - 1, pl)
+        else if lastKind == 0 or math.abs(pl - lastPrice) >= a
+            l1 := l2
+            l2 := pl
+            lastKind := -1
+            lastPrice := pl
+            array.push(lows, pl)
+    if array.size(highs) > 60
+        array.shift(highs)
+    if array.size(lows) > 60
+        array.shift(lows)
+    int state = 0
+    if not na(h1) and not na(l1)
+        bool up = h2 > h1 and l2 > l1
+        bool down = h2 < h1 and l2 < l1
+        state := not up and close > h2 ? 1 : not down and close < l2 ? -1 : up ? 1 : down ? -1 : 0
+    // Nearest earlier swing beyond the price. The newest one is skipped: it is the level being broken.
+    float above = na
+    float below = na
+    if array.size(highs) > 1
+        for i = 0 to array.size(highs) - 2
+            float x = array.get(highs, i)
+            if x > close and (na(above) or x < above)
+                above := x
+    if array.size(lows) > 1
+        for i = 0 to array.size(lows) - 2
+            float x = array.get(lows, i)
+            if x < close and (na(below) or x > below)
+                below := x
+    [state, h2, l2, above, below, a]
+
+f_swingsClosed() =>
+    [state, h2, l2, above, below, a] = f_swings()
+    [state[1], above[1], below[1], a[1]]
+
+// Breakout, retest and push on the chart's candles, in "long space"
+f_setup(float h, float l, float c, float a, float level) =>
+    var int stage = 0
+    var float lvl = na
+    var float unit = na
+    var float used = na
+    var int since = 0
+    float recent = ta.highest(h, 20)[1]
+    int ready = 0
+    bool fresh = not na(level) and (na(used) or level != used) and c > level + 0.1 * a[1] and recent <= level + 0.2 * a
+    if fresh
+        stage := 1
+        lvl := level
+        used := level
+        unit := a
+        since := bar_index
+    else if stage > 0
+        if c < lvl - 0.5 * unit or bar_index - since > 32
+            stage := 0
+        else
+            if l <= lvl + 0.5 * unit
+                stage := 2
+            if stage == 2 and c > lvl and c <= lvl + 2.5 * a and c > h[1]
+                ready := 1
+    [ready, lvl]
+
+// ---------- Values from the higher timeframes, always from their last closed candle ----------
+[st4, up4, dn4, atr4] = request.security(syminfo.tickerid, "240", f_swingsClosed(), lookahead=barmerge.lookahead_on)
+[st1, up1, dn1, atr1] = request.security(syminfo.tickerid, "60", f_swingsClosed(), lookahead=barmerge.lookahead_on)
+[hOn, hStop, hsOn, hsStop] = request.security(syminfo.tickerid, "60", f_wyckoffClosed(), lookahead=barmerge.lookahead_on)
+[cOn, cStop, csOn, csStop] = f_wyckoff()
+bool isHour = timeframe.isminutes and timeframe.multiplier == 60
+bool isQuarter = timeframe.isminutes and timeframe.multiplier == 15
+int wUp = isHour ? cOn : hOn
+int wDn = isHour ? csOn : hsOn
+float wUpStop = isHour ? cStop : hStop
+float wDnStop = isHour ? csStop : hsStop
+
+[stC, swingHigh, swingLow, upC, dnC, atrC] = f_swings()
+[bUp, bUpLevel] = f_setup(high, low, close, atrC, swingHigh)
+[bDn, bDnNeg] = f_setup(-low, -high, -close, atrC, -swingLow)
+float bDnLevel = -bDnNeg
+bool roomUp = na(up1) or up1 - close >= 1.5 * atr1
+bool roomDn = na(dn1) or close - dn1 >= 1.5 * atr1
+bool sUp = bUp == 1 and st4 == 1 and st1 == 1 and roomUp
+bool sDn = bDn == 1 and st4 == -1 and st1 == -1 and roomDn
+
+// ---------- Signals ----------
+bool rightChart = mode == M2 ? isHour : isQuarter
+bool wantLong = mode == M1 ? sUp : mode == M2 ? wUp == 1 : sUp and wUp == 1
+bool wantShort = mode == M1 ? sDn : mode == M2 ? wDn == 1 : sDn and wDn == 1
+float longStop = mode == M1 ? bUpLevel - atrC : wUpStop
+float shortStop = mode == M1 ? bDnLevel + atrC : wDnStop
+// One signal, one trade: a signal is identified by its stop
+var float usedLong = na
+var float usedShort = na
+float longKey = mode == M1 ? bUpLevel : wUpStop
+float shortKey = mode == M1 ? bDnLevel : wDnStop
+
+f_qty(float stop) =>
+    float dist = math.abs(close - stop)
+    float byRisk = riskUsd / (dist + (close + stop) * COST)
+    float byMargin = strategy.equity * marginPct / 100 * maxLev / close
+    dist / close >= 0.003 and dist / close <= 0.12 ? math.min(byRisk, byMargin) : 0.0
+
+var float stop = na
+var float unitRisk = na
+var float extreme = na
+var int entryTime = na
+bool flat = strategy.position_size == 0
+bool allowed = rightChart and time >= fromTime and barstate.isconfirmed and flat and strategy.equity > 0
+float qLong = f_qty(longStop)
+float qShort = f_qty(shortStop)
+
+if allowed and wantLong and not wantShort and qLong > 0 and longStop < close and (na(usedLong) or longKey != usedLong)
+    usedLong := longKey
+    stop := longStop
+    strategy.entry("Long", strategy.long, qty=qLong)
+    strategy.exit("Long stop", "Long", stop=stop)
+else if allowed and wantShort and not wantLong and qShort > 0 and shortStop > close and (na(usedShort) or shortKey != usedShort)
+    usedShort := shortKey
+    stop := shortStop
+    strategy.entry("Short", strategy.short, qty=qShort)
+    strategy.exit("Short stop", "Short", stop=stop)
+
+// ---------- Position management ----------
+if not flat
+    float entry = strategy.position_avg_price
+    bool isLong = strategy.position_size > 0
+    if flat[1] or na(entryTime)
+        unitRisk := math.abs(entry - stop)
+        extreme := entry
+        entryTime := time
+    extreme := isLong ? math.max(extreme, high) : math.min(extreme, low)
+    // After a gain of one initial risk the stop follows at that distance. It never moves back.
+    if isLong and extreme - entry >= unitRisk
+        stop := math.max(stop, extreme - unitRisk)
+    if not isLong and entry - extreme >= unitRisk
+        stop := math.min(stop, extreme + unitRisk)
+    if isLong
+        strategy.exit("Long stop", "Long", stop=stop)
+    else
+        strategy.exit("Short stop", "Short", stop=stop)
+    if time - entryTime >= 3600000 and st1 == (isLong ? -1 : 1)
+        strategy.close_all("Structure change")
+
+plot(flat ? na : stop, "Stop", color=color.orange, style=plot.style_linebr, linewidth=2)
+plotshape(wUp == 1 and wUp[1] == 0, "Wyckoff long", shape.triangleup, location.belowbar, color.teal, size=size.small)
+plotshape(wDn == 1 and wDn[1] == 0, "Wyckoff short", shape.triangledown, location.abovebar, color.red, size=size.small)
+
+var table note = table.new(position.top_right, 1, 1)
+if barstate.islast
+    string need = mode == M2 ? "1h" : "15m"
+    string msg = rightChart ? mode + " | paper money" : "Change the chart to " + need
+    table.cell(note, 0, 0, msg, bgcolor=rightChart ? color.teal : color.red, text_color=color.white)
